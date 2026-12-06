@@ -143,12 +143,21 @@
         box-sizing: border-box;
     }
 
-    #previewCanvas {
+    #previewCanvas { display: none; }
+    #resultImg {
         display: none;
         width: 100%;
         max-width: 400px;
-        margin: 20px auto;
+        margin: 20px auto 5px;
         border: 1px solid #ccc;
+        -webkit-touch-callout: default;
+    }
+    #saveHint {
+        display: none;
+        font-size: 12px;
+        color: #666;
+        text-align: center;
+        margin: 0 0 10px;
     }
 </style>
 </head>
@@ -169,6 +178,8 @@
         <button class="btn-generate" id="generateBtn">画像を生成する</button>
         <div style="text-align: center;">
             <canvas id="previewCanvas" width="1080" height="1920"></canvas>
+            <img id="resultImg" alt="生成したMVP画像">
+            <p id="saveHint">※ボタンで保存できない場合は、画像を長押しして「"写真"に追加」を選んでください</p>
         </div>
         <button class="btn-download" id="downloadBtn">画像をダウンロード</button>
     </div>
@@ -422,9 +433,7 @@
             const logoX = (CANVAS_W - logoImg_loaded.width) / 2;
             ctx.drawImage(logoImg_loaded, logoX, 111);
 
-            canvas.style.display = 'block';
-            downloadBtn.style.display = 'block';
-            canvas.scrollIntoView({ behavior: 'smooth' });
+            await showResult();
 
         } catch (error) {
             console.error(error);
@@ -434,13 +443,52 @@
         }
     });
 
-    downloadBtn.addEventListener('click', () => {
+    // --- 保存処理（iOS対応） ---
+    const FILE_NAME = '本月間のMVP.png';
+    const resultImg = document.getElementById('resultImg');
+    const saveHint = document.getElementById('saveHint');
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    let resultBlob = null;
+    let resultUrl = null;
+
+    if (isIOS) downloadBtn.textContent = '画像を保存（写真に追加）';
+
+    // 生成直後に画像データを作っておく（iOSは押した瞬間に共有を呼ばないと失敗するため）
+    async function showResult() {
+        resultBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+        if (resultUrl) URL.revokeObjectURL(resultUrl);
+        resultUrl = URL.createObjectURL(resultBlob);
+        resultImg.src = resultUrl;
+        resultImg.style.display = 'block';
+        saveHint.style.display = isIOS ? 'block' : 'none';
+        downloadBtn.style.display = 'block';
+        resultImg.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    downloadBtn.addEventListener('click', async () => {
+        if (!resultBlob) return;
+
+        if (isIOS) {
+            const file = new File([resultBlob], FILE_NAME, { type: 'image/png' });
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                try {
+                    await navigator.share({ files: [file] });
+                } catch (err) {
+                    if (err.name !== 'AbortError') {
+                        alert('保存画面を開けませんでした。\n画像を長押しして「"写真"に追加」を選んでください。');
+                    }
+                }
+            } else {
+                alert('このブラウザではボタン保存に対応していません。\n画像を長押しして「"写真"に追加」を選んでください。');
+            }
+            return;
+        }
+
         try {
-            const dataUrl = canvas.toDataURL('image/png');
             const link = document.createElement('a');
-            link.download = '本月間のMVP(31日新仕様・最終調整版).png';
-            link.href = dataUrl;
-            
+            link.download = FILE_NAME;
+            link.href = resultUrl;
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
